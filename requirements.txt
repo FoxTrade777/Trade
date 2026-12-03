@@ -1,0 +1,11 @@
+flask
+requests
+pandas
+numpy
+matplotlib
+python-dotenv
+
+# testing
+pytest>=7.4
+pytest-mock>=3.11
+pytest-cov>=4.1
