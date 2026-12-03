@@ -1,7 +1,0 @@
-flask
-requests
-pandas
-numpy
-matplotlib
-python-dotenv
-gunicorn
