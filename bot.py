@@ -1970,13 +1970,11 @@ class KlineStreamManager:
         with self._bootstrap_lock:
             symbols = list(symbols)[:WS_BOOTSTRAP_LIMIT]
             logger.info(f'KlineWS bootstrap (5m+15m all, 1h+4h major): {len(symbols)} монет')
-
-            def _load_one(sym):
+def _load_one(sym):
     if _stop_event.is_set() or self._stop_flag.is_set():
         return False
     if rate_limiter.is_globally_blocked():
         return False
-    # v16.5: ретрай 5m если fetch_klines вернул [] (weight блокирован)
     for attempt in range(5):
         if rate_limiter.is_globally_blocked():
             _stop_event.wait(30)
@@ -1987,7 +1985,6 @@ class KlineStreamManager:
                 self._cache[(sym, '5m')] = kl5[-200:]
             break
         _stop_event.wait(15)
-    # v16.5: ретрай 15m
     for attempt in range(5):
         if rate_limiter.is_globally_blocked():
             _stop_event.wait(30)
