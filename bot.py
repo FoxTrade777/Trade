@@ -1779,7 +1779,6 @@ def clear_all_caches():
     # v16.3: тикеры не сбрасываем — TTL=15м, повторная загрузка жрёт weight=40
     logger.info('Кэши (кроме тикеров) очищены')
 
-
 # ==================== WEBSOCKET KLINE MANAGER (v16.4) ====================
 class KlineStreamManager:
     WS_BASE = 'wss://fstream.binance.com/market/stream'
@@ -1973,29 +1972,55 @@ class KlineStreamManager:
             logger.info(f'KlineWS bootstrap (5m+15m all, 1h+4h major): {len(symbols)} монет')
 
             def _load_one(sym):
-                if _stop_event.is_set() or self._stop_flag.is_set():
-                    return False
-                if rate_limiter.is_globally_blocked():
-                    return False
-                kl5 = fetch_klines(sym, '5m', limit=WS_BOOTSTRAP_LIMIT)
-                if kl5:
-                    with self._lock:
-                        self._cache[(sym, '5m')] = kl5[-200:]
-                kl15 = fetch_klines(sym, '15m', limit=WS_BOOTSTRAP_LIMIT)
-                if kl15:
-                    with self._lock:
-                        self._cache[(sym, '15m')] = kl15[-200:]
-                    self._bootstrap_ts[sym] = time.time()
-                if sym in MAJOR_SYMBOLS:
-                    kl1h = fetch_klines(sym, '1h', limit=WS_BOOTSTRAP_LIMIT)
-                    if kl1h:
-                        with self._lock:
-                            self._cache[(sym, '1h')] = kl1h[-200:]
-                    kl4h = fetch_klines(sym, '4h', limit=WS_BOOTSTRAP_LIMIT)
-                    if kl4h:
-                        with self._lock:
-                            self._cache[(sym, '4h')] = kl4h[-200:]
-                return True
+    if _stop_event.is_set() or self._stop_flag.is_set():
+        return False
+    if rate_limiter.is_globally_blocked():
+        return False
+    # v16.5: ретрай 5m если fetch_klines вернул [] (weight блокирован)
+    for attempt in range(5):
+        if rate_limiter.is_globally_blocked():
+            _stop_event.wait(30)
+            continue
+        kl5 = fetch_klines(sym, '5m', limit=WS_BOOTSTRAP_LIMIT)
+        if kl5:
+            with self._lock:
+                self._cache[(sym, '5m')] = kl5[-200:]
+            break
+        _stop_event.wait(15)
+    # v16.5: ретрай 15m
+    for attempt in range(5):
+        if rate_limiter.is_globally_blocked():
+            _stop_event.wait(30)
+            continue
+        kl15 = fetch_klines(sym, '15m', limit=WS_BOOTSTRAP_LIMIT)
+        if kl15:
+            with self._lock:
+                self._cache[(sym, '15m')] = kl15[-200:]
+            self._bootstrap_ts[sym] = time.time()
+            break
+        _stop_event.wait(15)
+    if sym in MAJOR_SYMBOLS:
+        for attempt in range(3):
+            if rate_limiter.is_globally_blocked():
+                _stop_event.wait(30)
+                continue
+            kl1h = fetch_klines(sym, '1h', limit=WS_BOOTSTRAP_LIMIT)
+            if kl1h:
+                with self._lock:
+                    self._cache[(sym, '1h')] = kl1h[-200:]
+                break
+            _stop_event.wait(15)
+        for attempt in range(3):
+            if rate_limiter.is_globally_blocked():
+                _stop_event.wait(30)
+                continue
+            kl4h = fetch_klines(sym, '4h', limit=WS_BOOTSTRAP_LIMIT)
+            if kl4h:
+                with self._lock:
+                    self._cache[(sym, '4h')] = kl4h[-200:]
+                break
+            _stop_event.wait(15)
+    return True
 
             done = 0
             ex = ThreadPoolExecutor(max_workers=1)
